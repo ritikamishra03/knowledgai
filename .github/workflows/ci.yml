@@ -1,0 +1,27 @@
+name: Verify KnowledgAI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --python 3.12
+      - run: uv run --locked pytest -q
+      - run: uv run --locked python evaluate.py
+      - run: docker compose up --build -d --wait --wait-timeout 120
+      - run: curl -fsS http://localhost:8000/health && curl --retry 5 --retry-connrefused -fsS http://localhost:8501/_stcore/health
+      - if: always()
+        run: docker compose down
+  integrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --python 3.12 --all-extras
+      - run: .venv/bin/pytest -q tests/test_ml.py tests/test_evaluation.py
+        env:
+          HF_HUB_OFFLINE: "1"
+          RAGAS_DO_NOT_TRACK: "true"
