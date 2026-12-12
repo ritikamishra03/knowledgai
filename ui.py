@@ -43,7 +43,7 @@ with st.sidebar:
     health = request("/health")
     st.caption(f"{health['provider']} · {health['encoder']}")
     files = st.file_uploader("PDF, TXT or DOCX · up to 5 files", type=["pdf", "txt", "docx"],
-                             accept_multiple_files=True)
+                             accept_multiple_files=True, max_upload_size=5)
     if st.button("Index documents", type="primary", disabled=not files):
         with st.spinner("Building index…"):
             info = request("/documents", "POST", files=[
@@ -51,7 +51,9 @@ with st.sidebar:
             st.success(f"Added {info['added_chunks']} chunks")
     docs = request("/documents")
     for doc in docs:
-        st.text(f"{doc['filename']} · {doc['chunks']} chunks")
+        count = doc["chunks"]
+        unit = "chunk" if count == 1 else "chunks"
+        st.text(f"{doc['filename']} · {count} {unit}")
     st.divider()
     if st.button("New conversation"):
         st.session_state.session = str(uuid4())
