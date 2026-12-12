@@ -1,8 +1,14 @@
 # KnowledgAI
 
+[![Verify KnowledgAI](https://github.com/ritikamishra03/knowledgai/actions/workflows/ci.yml/badge.svg)](https://github.com/ritikamishra03/knowledgai/actions/workflows/ci.yml)
+
 A single-user document assistant with a FastAPI backend and a Streamlit chat interface. Upload PDF, DOCX and TXT files together, ask a question, then expand a citation to compare the answer with its source.
 
 **Default mode runs locally without API keys.** It retrieves passages using hashed word counts and BM25, then quotes matching sentences. Enable MiniLM for semantic retrieval and OpenAI or Anthropic for generated answers. The three options can be tested independently.
+
+[Quick start](#quick-start) · [REST API](#try-the-rest-api) · [Architecture](#design-decisions) · [Evaluation results](#evaluation) · [Operating limits](#operating-limits)
+
+![Streamlit answering a follow-up about Orion’s budget and showing the passage from orion.txt](docs/demo.png)
 
 ## Quick start
 
@@ -47,6 +53,24 @@ curl "$api/sessions/demo"
 For search and chat, set `k` (1–10), `hybrid` and `rerank`. For chat, set `rewrite` to false to disable follow-up expansion. Omit `session_id` to receive a fresh ID.
 
 ## Design decisions
+
+```mermaid
+flowchart TD
+    A[PDF, DOCX, TXT] --> B[Extract and split by source]
+    B --> C[(SQLite chunks)]
+    B --> D[Encode chunks] --> E[(Chroma vectors)]
+    Q[Question + previous question] --> F[Query expansion]
+    F --> G[BM25]
+    C --> G
+    F --> H[Cosine search]
+    E --> H
+    G --> I[Rank fusion and reranking]
+    H --> I
+    I --> J[Local excerpts or hosted generation]
+    J --> K[Check source IDs and quotes]
+    K --> L[Cited answer or abstention]
+    L --> M[(SQLite chat history and usage)]
+```
 
 1. **Preserve sources before splitting.** LangChain recursively splits each passage into up to 650 characters with up to 100 characters of overlap. PDF pages stay separate, including the numbering gaps left by blank pages. TXT and DOCX have null page numbers.
 2. **Keep a durable record.** SQLite holds chunks and conversations in `DATA_DIR` (default `data/`). Chroma stores cosine vectors in a collection per encoder. On startup the app indexes missing SQLite records. Changing the model can trigger re-embedding. Run a single API worker.
