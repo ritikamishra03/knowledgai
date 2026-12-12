@@ -12,7 +12,12 @@ jobs:
       - run: uv run --locked pytest -q
       - run: uv run --locked python evaluate.py
       - run: docker compose up --build -d --wait --wait-timeout 120
-      - run: curl -fsS http://localhost:8000/health && curl --retry 5 --retry-connrefused -fsS http://localhost:8501/_stcore/health
+      - name: Verify both published endpoints
+        run: |
+          curl -fsS http://127.0.0.1:8000/health
+          curl -fsS http://127.0.0.1:8501/_stcore/health
+      - if: failure()
+        run: docker compose logs --tail=60
       - if: always()
         run: docker compose down
   integrations:
