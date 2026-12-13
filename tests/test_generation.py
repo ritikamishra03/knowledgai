@@ -15,6 +15,7 @@ def test_real_generation(tmp_path, monkeypatch):
     lib.add([extract("schedule.txt", b"Orion launches in June.")])
     response = ask(lib, Question(question="When does Orion launch?"))
     print(response)
+    assert response["trace"]["mode"] == "generated"
     assert "june" in response["answer"].lower()
     assert response["citations"][0]["quote"] == "Orion launches in June."
     assert response["input_tokens"] > 0 and response["output_tokens"] > 0

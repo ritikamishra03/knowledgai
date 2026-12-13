@@ -88,7 +88,8 @@ def delete(document_id: str):
 
 @app.post("/search")
 def search(request: Question):
-    return library().search(request.question, request)
+    store = library()
+    return store.search(store.correct_question(request.question), request)
 
 
 @app.post("/ask")

@@ -4,6 +4,7 @@ import sqlite3
 from pathlib import Path
 from threading import RLock
 
+from app.dialogue import correct
 from app.retrieval import Encoder, chunks, retrieve
 
 
@@ -29,7 +30,7 @@ class Library:
         self.encoder = Encoder(model)
         client = chromadb.PersistentClient(path=str(path / "vectors"),
                                          settings=Settings(anonymized_telemetry=False))
-        name = "chunks_" + hashlib.sha256(model.encode()).hexdigest()[:16]
+        name = "chunks_" + hashlib.sha256(("hash-v2" if model == "hash" else model).encode()).hexdigest()[:16]
         self.index = client.get_or_create_collection(
             name, embedding_function=None, metadata={"hnsw:space": "cosine"})
         existing = set(self.index.get(include=[])["ids"])
@@ -85,6 +86,10 @@ class Library:
                     WHERE json_extract(value, '$.document_id') = ?
                 )""", (document_id,)).rowcount
             return {"deleted_chunks": len(ids), "deleted_turns": count}
+
+    def correct_question(self, question):
+        with self.lock:
+            return correct(question, self.rows())
 
     def search(self, query, options):
         with self.lock:

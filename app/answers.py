@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 from time import perf_counter
@@ -6,6 +7,7 @@ from time import perf_counter
 import httpx
 from fastapi import HTTPException
 
+from app.dialogue import PARTIAL, conversation, procedure_claims, procedure_topic
 from app.generation import generate_span
 from app.retrieval import rewrite, terms
 
@@ -106,39 +108,89 @@ def validate(claims, rows):
     return "\n".join(lines) or UNKNOWN, sources
 
 
+def supported_claims(question, query, rows, encoder):
+    claims = local_claims(question, rows[:1] if query != question else rows)
+    if not claims and encoder.name != "hash":
+        claims = semantic_claims(query, rows, encoder)
+    return claims
+
+
+def flan_claims(model, question, evidence):
+    # Limit inference to sentences the evidence selector was prepared to quote.
+    excerpts = [{"text": c["quote"]} for c in evidence]
+    try:
+        generated, counts = generate_span(model, question, excerpts)
+    except (OSError, ImportError, RuntimeError, ValueError):
+        logging.getLogger(__name__).warning("Local generation unavailable", exc_info=True)
+        return evidence, (0, 0), "extractive_fallback"
+    if generated and validate(generated, excerpts)[1] and terms(generated[0]["answer"]):
+        claim = generated[0]
+        selected = evidence[claim["source"] - 1]
+        if claim["answer"].casefold() in selected["quote"].casefold():
+            return [{**selected, "answer": claim["answer"]}], counts, "generated"
+    return evidence, counts, "extractive_fallback"
+
+
 def ask(library, request):
     start = perf_counter()
-    history = library.history(request.session_id)
-    question = request.question
-    previous = history[-1]["question"] if history else ""
-    query = rewrite(question, previous) if request.rewrite else question
+    original = request.question
+    reply = conversation(original)
+    blocked = bool(INJECTION.search(original))
+    question = original if reply or blocked else library.correct_question(original)
+    query = question
+    if not reply and not blocked and request.rewrite:
+        previous = next((t for t in reversed(library.history(request.session_id))
+                         if t["citations"]), None)
+        if previous:
+            query = rewrite(question, previous.get("corrected_question") or previous["question"])
+
     provider = os.getenv("LLM_PROVIDER", "local")
     model = "extractive" if provider == "local" else os.getenv("LLM_MODEL")
     if provider == "flan":
         model = model or "google/flan-t5-small"
     if provider not in ("local", "flan", "openai", "anthropic"):
         raise HTTPException(503, "Unknown LLM_PROVIDER")
-    rows = [] if INJECTION.search(query) else [
+
+    rows = [] if reply or blocked or INJECTION.search(query) else [
         r for r in library.search(query, request) if not INJECTION.search(r["text"])]
     claims, counts = [], (0, 0)
+    partial = False
+    mode = "conversation" if reply else "abstention"
     if rows:
-        if provider == "local":
-            claims = local_claims(question, rows[:1] if query != question else rows)
-            if not claims and library.encoder.name != "hash":
-                claims = semantic_claims(query, rows, library.encoder)
-        elif provider == "flan":
-            claims, counts = generate_span(model, query, rows)
+        topic = procedure_topic(question)
+        if topic is not None:
+            claims, partial = procedure_claims(topic, rows)
+            mode = "excerpt"
+        elif provider in ("local", "flan"):
+            claims = supported_claims(question, query, rows, library.encoder)
+            mode = "extractive"
+            if provider == "flan" and claims:
+                claims, counts, mode = flan_claims(model, query, claims)
         else:
             claims, counts = generate(provider, model, query, rows)
+            mode = "generated"
+
     answer, sources = validate(claims, rows)
+    kind = "complete" if sources else "insufficient"
+    if reply:
+        answer, kind = reply, "conversation"
+    elif not sources:
+        mode = "abstention"
+    elif partial:
+        kind = "partial"
+        answer = "\n".join("• " + line for line in answer.splitlines()) + "\n\n" + PARTIAL
+
     rates = [os.getenv(f"{side}_USD_PER_MILLION") for side in ("INPUT", "OUTPUT")]
     cost = 0.0 if not sum(counts) or provider == "flan" else None
     if all(rates) and provider in ("openai", "anthropic"):
         cost = sum(n * float(rate) for n, rate in zip(counts, rates)) / 1e6
-    response = dict(answer=answer, citations=sources, query=query, provider=provider, model=model,
+    response = dict(answer=answer, answer_type=kind, citations=sources, query=query,
+                    corrected_question=question if question != original else None,
+                    provider=provider, model=model,
                     input_tokens=counts[0], output_tokens=counts[1], cost_usd=cost,
                     latency_ms=round((perf_counter()-start)*1000, 2))
     response["trace"] = {
+        "mode": mode,
         "encoder": library.encoder.name,
         "hybrid": request.hybrid,
         "rerank": request.rerank,
@@ -146,6 +198,6 @@ def ask(library, request):
         "retrieved": len(rows),
         "validated_claims": len(sources),
     }
-    if not library.save(request.session_id, question, response):
+    if not library.save(request.session_id, original, response):
         raise HTTPException(409, "A cited document was removed. Please ask again.")
     return response

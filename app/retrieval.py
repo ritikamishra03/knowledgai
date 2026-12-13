@@ -11,6 +11,8 @@ STOP = set("a an are as at be by can did do does for from how i in is it its of 
 
 def terms(text):
     def normalize(word):
+        if len(word) > 5 and word.endswith("ed"):
+            return word[:-1]
         if word.endswith(("ches", "shes", "sses", "xes")):
             return word[:-2]
         if len(word) > 4 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
