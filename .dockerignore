@@ -8,3 +8,5 @@
 !.streamlit/
 !.streamlit/config.toml
 .streamlit/secrets.toml
+!examples/
+!examples/*.txt

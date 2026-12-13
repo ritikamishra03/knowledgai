@@ -1,5 +1,6 @@
 import os
 from secrets import compare_digest
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -64,12 +65,21 @@ with st.sidebar:
     st.caption(f"{health['provider']} · {health['encoder']}")
     files = st.file_uploader("PDF, TXT or DOCX · up to 5 files", type=["pdf", "txt", "docx"],
                              accept_multiple_files=True, max_upload_size=5)
-    if st.button("Index documents", type="primary", disabled=not files):
+    if len(files) > 5:
+        st.warning("Select at most five files per upload.")
+    if st.button("Index documents", type="primary", disabled=not files or len(files) > 5):
         with st.spinner("Building index…"):
             info = request("/documents", "POST", files=[
                 ("files", (file.name, file.getvalue())) for file in files])
             st.success(f"Added {info['added_chunks']} chunks")
     docs = request("/documents")
+    if not docs and st.button("Load sample library"):
+        samples = sorted(Path(__file__).with_name("examples").glob("*.txt"))
+        with st.spinner("Indexing synthetic examples…"):
+            for offset in range(0, len(samples), 5):
+                request("/documents", "POST", files=[
+                    ("files", (p.name, p.read_bytes())) for p in samples[offset:offset + 5]])
+        st.rerun()
     for doc in docs:
         count = doc["chunks"]
         unit = "chunk" if count == 1 else "chunks"
@@ -107,7 +117,7 @@ for turn in request(f"/sessions/{session}"):
     st.chat_message("user").text(turn["question"])
     display(turn)
 if not docs:
-    st.write("Upload a document in the sidebar, then select **Index documents**.")
+    st.write("Choose **Load sample library** to try the demo, or upload your own files and select **Index documents**.")
 if question := st.chat_input("Ask a question", disabled=not docs, max_chars=1500):
     st.chat_message("user").text(question)
     with st.spinner("Finding evidence…"):

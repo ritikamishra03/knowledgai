@@ -7,6 +7,7 @@ ARG ML=false
 RUN if [ "$ML" = true ]; then uv sync --frozen --no-dev --extra ml; else uv sync --frozen --no-dev; fi
 RUN useradd -m app && mkdir /srv/data && chown app /srv/data
 COPY app app
+COPY examples examples
 COPY ui.py ./
 COPY .streamlit/config.toml .streamlit/config.toml
 USER app
