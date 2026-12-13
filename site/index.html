@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>KnowledgAI · Document explorer</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="demo.mjs"></script>
+</head>
+<body>
+<header><nav>
+  <strong><span class="logo">K</span> KnowledgAI</strong>
+  <a href="https://github.com/ritikamishra03/knowledgai">View GitHub ↗</a>
+</nav></header>
+<main>
+<div class="tag">Interactive demo &nbsp; / &nbsp; Runs in this browser</div>
+<h1>Ask a question. <em>Check the source.</em></h1>
+<p>Search the example library or add your own text. This demo uses BM25 keyword search and quotes matching sentences. Files stay in this tab.</p>
+<form id="ask">
+<input id="q" aria-label="Question" maxlength="300" required value="What prevents duplicate charges?" autocomplete="off">
+<button id="submit" disabled>Ask &nbsp; →</button>
+</form>
+<div class="chips" id="examples">
+<button>When does Orion launch?</button><button>Where are release notes?</button><button>When does the museum open?</button>
+</div>
+<div class="grid">
+<section aria-live="polite">
+  <div class="row"><h2>Answer</h2><small id="speed"></small></div>
+  <div id="answer">Loading the example library…</div>
+  <article id="source" hidden>
+    <div class="row"><strong id="filename"></strong><small id="score"></small></div>
+    <p id="passage"></p>
+  </article>
+  <details><summary>How was this selected?</summary>
+    <p>BM25 ranks passages using word frequency, rarity and length. The answer quotes the sentence with the most matching terms. Short queries may have several plausible matches. Check the highlighted sentence before relying on it.</p>
+    <ol id="ranked"></ol>
+  </details>
+</section>
+<aside>
+  <div class="row"><h2>Library</h2><small id="count"></small></div>
+  <label class="upload">＋ Add TXT files<input id="files" type="file" accept=".txt" multiple></label>
+  <p id="status" role="status"></p>
+  <div id="list"></div>
+  <button class="reset" id="reset">Restore examples</button>
+</aside>
+</div>
+<footer>
+<div class="tag">Inside the full project</div>
+<h2>From text search to grounded generation</h2>
+<p>The Python app also supports PDF and DOCX, semantic retrieval with MiniLM, conversational follow-ups and generated answers with validated quotes. The browser demo has no hosted inference or persistent storage.</p>
+<a href="https://github.com/ritikamishra03/knowledgai#quick-start">Run the full app ↗</a>
+<a href="https://github.com/ritikamishra03/knowledgai#evaluation">See evaluation results ↗</a>
+</footer>
+</main>
+</body>
+</html>

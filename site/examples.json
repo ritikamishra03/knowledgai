@@ -1,0 +1,42 @@
+[
+  {
+    "name": "atlas.txt",
+    "text": "Atlas launches in September. Its budget is five credits.\n"
+  },
+  {
+    "name": "cache.txt",
+    "text": "Product pages expire from the cache after fifteen minutes. Redis stores the shopping cart. A nightly task clears abandoned carts.\n"
+  },
+  {
+    "name": "library.txt",
+    "text": "The library opens at nine. Returns are due after fourteen days.\n"
+  },
+  {
+    "name": "museum.txt",
+    "text": "The museum opens at ten and closes at six.\n"
+  },
+  {
+    "name": "observability.txt",
+    "text": "The latency alert fires after five minutes. Request logs are retained for ten days. The dashboard reports p95 latency.\n"
+  },
+  {
+    "name": "orion.txt",
+    "text": "Orion launches in June. Its budget is seven credits.\n"
+  },
+  {
+    "name": "queue.txt",
+    "text": "Sidekiq retries failed invoice jobs three times. The invoice queue has four workers. An idempotency key prevents duplicate charges.\n"
+  },
+  {
+    "name": "releases.txt",
+    "text": "A deployment requires two reviewers. The rollback window lasts twenty minutes. Release notes live in the changelog.\n"
+  },
+  {
+    "name": "returns.txt",
+    "text": "The warehouse accepts returns within thirty days. The warehouse opens at eight. Each return requires a receipt.\n"
+  },
+  {
+    "name": "vega.txt",
+    "text": "Vega launches in August. Its budget is twelve credits.\n"
+  }
+]
