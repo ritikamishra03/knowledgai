@@ -2,11 +2,13 @@
 
 [![Verify KnowledgAI](https://github.com/ritikamishra03/knowledgai/actions/workflows/ci.yml/badge.svg)](https://github.com/ritikamishra03/knowledgai/actions/workflows/ci.yml)
 
-A single-user document assistant with a FastAPI backend and a Streamlit chat interface. Upload PDF, DOCX and TXT files together, ask a question, then expand a citation to compare the answer with its source.
+[**Try the live demo**](https://ritikamishra03.github.io/knowledgai/) · [Quick start](#quick-start) · [Engineering walkthrough](docs/engineering.md) · [Evaluation](#evaluation) · [Rails client](integrations/rails/knowledg_ai_client.rb)
 
-**Default mode runs locally without API keys.** It retrieves passages using hashed word counts and BM25, then quotes matching sentences. Enable MiniLM for semantic retrieval and OpenAI or Anthropic for generated answers. The three options can be tested independently.
+KnowledgAI answers questions about documents and links each claim to a passage you can inspect. A Ruby client and a Streamlit UI use the same FastAPI service.
 
-[Quick start](#quick-start) · [REST API](#try-the-rest-api) · [Architecture](#design-decisions) · [Evaluation results](#evaluation) · [Operating limits](#operating-limits)
+- **Browser demo** runs BM25 locally on ten synthetic examples or your own TXT files. Try “What prevents duplicate charges?” and inspect the highlighted source. The demo makes no inference calls and uploads no documents.
+- **Full Python app** handles PDF, DOCX and TXT, persists chunks in SQLite and vectors in ChromaDB, and supports hybrid search, conversational follow-ups, retrieval traces and document deletion.
+- **Inference options** include local excerpts, MiniLM semantic search, CPU generation with FLAN-T5 and adapters for OpenAI and Anthropic. [Real model smoke test](https://github.com/ritikamishra03/knowledgai/actions/runs/49123733223) · [Source validation](app/answers.py)
 
 ![Streamlit answering a follow-up about Orion’s budget and showing the passage from orion.txt](docs/demo.png)
 
@@ -26,7 +28,7 @@ In a second terminal run
 .venv/bin/streamlit run ui.py --server.address 127.0.0.1
 ```
 
-Open [the UI](http://localhost:8501). Upload the files in [examples](examples), select **Index documents**, and ask “When does Orion launch?” followed by “What is its budget?” Expect June and seven credits. Start a new conversation to reset the question context. All conversations share the same document library.
+Open [the UI](http://localhost:8501). In an empty library select **Load sample library**, or upload up to five files at a time and select **Index documents**. Ask “When does Orion launch?” followed by “What is its budget?” Expect June and seven credits. Start a new conversation to reset the question context. All conversations share the same document library.
 
 ### Try the REST API
 
@@ -46,11 +48,20 @@ curl "$api/sessions/demo"
 | POST /documents/preview | Returns extracted text without indexing |
 | POST /documents | Indexes multipart files, skipping repeated filename and content pairs |
 | GET /documents | Lists document IDs, filenames and chunk counts |
+| DELETE /documents/{document_id} | Removes chunks, active vectors and chat turns citing this document |
 | POST /search | Returns passages for the supplied question without generation or history |
 | POST /ask | Returns an answer, citations, rewritten query, latency and usage |
 | GET /sessions/{session_id} | Returns up to 20 recent turns in chronological order |
 
 For search and chat, set `k` (1–10), `hybrid` and `rerank`. For chat, set `rewrite` to false to disable follow-up expansion. Omit `session_id` to receive a fresh ID.
+
+### Private library
+
+For optional shared access, supply the same random `LIBRARY_TOKEN` through the environment of the API and UI. The Streamlit screen then asks for the token and API calls require an `Authorization: Bearer <token>` header. The examples above assume local mode with no token. Keep credentials out of the repository. One token grants access to the whole library.
+
+### Ruby integration
+
+With a fresh API running, use `ruby integrations/rails/smoke.rb` to upload a document, ask a question and verify that a follow-up cites the same file. [Rails integration and trade-offs](docs/engineering.md#using-knowledgai-from-rails)
 
 ## Design decisions
 
@@ -66,7 +77,7 @@ flowchart TD
     E --> H
     G --> I[Rank fusion and reranking]
     H --> I
-    I --> J[Local excerpts or hosted generation]
+    I --> J[Excerpts, FLAN-T5 or hosted generation]
     J --> K[Check source IDs and quotes]
     K --> L[Cited answer or abstention]
     L --> M[(SQLite chat history and usage)]
@@ -74,7 +85,7 @@ flowchart TD
 
 1. **Preserve sources before splitting.** LangChain recursively splits each passage into up to 650 characters with up to 100 characters of overlap. PDF pages stay separate, including the numbering gaps left by blank pages. TXT and DOCX have null page numbers.
 2. **Keep a durable record.** SQLite holds chunks and conversations in `DATA_DIR` (default `data/`). Chroma stores cosine vectors in a collection per encoder. On startup the app indexes missing SQLite records. Changing the model can trigger re-embedding. Run a single API worker.
-3. **Compare retrieval methods.** Candidate lists from Chroma and BM25 are combined with reciprocal rank fusion. A lightweight reranker favors passages covering more query terms in one sentence. BM25 scans the corpus per request, which suits small libraries. Follow-ups with pronouns can include the previous question.
+3. **Compare retrieval methods.** Candidate lists from Chroma and BM25 are combined with reciprocal rank fusion. The reranker weights uncommon query terms and combines sentence coverage with passage coverage. BM25 scans the corpus per request, which suits small libraries. Follow-ups with pronouns can include the previous question.
 4. **Check the evidence.** The app screens for common instruction patterns, separates system instructions from serialized passage data and only accepts generated claims with an existing source number and a verbatim quote. These checks cannot establish entailment or block every injection. Check citations before relying on an answer.
 5. **Measure each turn.** Chat history includes input and output tokens reported by the provider and elapsed milliseconds for retrieval and answering. Estimated cost uses optional input and output USD rates per million tokens. Unpriced paid usage returns null. Estimates exclude discounts, retries and embedding costs.
 
@@ -89,11 +100,13 @@ EMBED_MODEL=sentence-transformers/all-MiniLM-L6-v2 .venv/bin/uvicorn app.main:ap
 
 Use the installed executables after installing extras. A plain `uv sync` removes unselected extras.
 
-For generated answers, export these variables in the API process before launch. Use your shell or secret manager for credentials. Native startup reads the environment directly.
+For CPU generation without a paid key, install the ML extra above and start the API with `LLM_PROVIDER=flan .venv/bin/uvicorn app.main:app`. The first question downloads `google/flan-t5-small`. Prompts are truncated to 512 tokens. The app only accepts generated answers that match a span in a retrieved sentence. Test this path with `RUN_GENERATION=1 .venv/bin/pytest -q tests/test_generation.py`.
+
+For hosted answers, export these variables in the API process before launch. Use your shell or secret manager for credentials. Native startup reads the environment directly.
 
 | Variable | Value |
 | --- | --- |
-| LLM_PROVIDER | local (default), openai or anthropic |
+| LLM_PROVIDER | local (default), flan, openai or anthropic |
 | LLM_MODEL | Provider model ID supporting Chat Completions JSON output or Anthropic Messages |
 | OPENAI_API_KEY or ANTHROPIC_API_KEY | Key for the selected provider |
 | INPUT_USD_PER_MILLION and OUTPUT_USD_PER_MILLION | Optional numeric rates for the selected model |
@@ -103,26 +116,26 @@ Hosted generation sends the expanded question and retrieved text to the selected
 ## Evaluation
 
 ```sh
-.venv/bin/python evaluate.py
+uv sync --locked --all-extras
+.venv/bin/pytest -q
+.venv/bin/python evaluate.py --offline-ragas --check
 .venv/bin/python evaluate.py --vector-only --no-rerank
-# With the ml extra installed
-EMBED_MODEL=sentence-transformers/all-MiniLM-L6-v2 .venv/bin/python evaluate.py
+EMBED_MODEL=sentence-transformers/all-MiniLM-L6-v2 .venv/bin/python evaluate.py --offline-ragas
 ```
 
-The default suite skips two optional integration tests. Run `uv sync --locked --all-extras` followed by `.venv/bin/pytest -q` to include a tiny generated BERT round trip and the RAGAS setup check. Neither test uses paid inference.
-
-The script indexes five synthetic documents in a temporary directory. It reports source hit rate at three, expected keyword plus correct cited filename, refusals on unsupported questions and median answer latency. Each case starts a fresh session.
+The [development set](evaluate.py) includes ten synthetic documents, twenty answerable questions and five unsupported or adversarial prompts. The runs below used local extractive answers with hybrid retrieval and reranking. We used this set to tune the answer selector, so these scores measure regression behavior on known cases.
 
 | Metric | Hashed words | MiniLM |
 | --- | --- | --- |
-| Correct document in top three | 5/5 | 5/5 |
-| Expected keyword and source | 4/5 | 5/5 |
-| Unsupported question declined | 1/1 | 1/1 |
-| Median answer time in one local run | 1.2 ms | 9.4 ms |
+| Expected document in top three | 20/20 | 20/20 |
+| Expected keyword in answer and expected source quote | 19/20 | 20/20 |
+| Unsupported prompts declined | 5/5 | 5/5 |
+| RAGAS document ID precision | 0.708 | 0.558 |
+| RAGAS document ID recall | 1.000 | 1.000 |
 
-“Which month is the liftoff of Vega?” retrieves Vega in both modes. The lexical answer selector abstains because it cannot connect “liftoff” to “launches.” MiniLM's sentence similarity fallback selects “Vega launches in August.”
+**What changed?** Both modes found Vega for “Which month is the liftoff of Vega?” Only the semantic fallback connected “liftoff” to “launches.” MiniLM also brought in more irrelevant documents, lowering precision. Turning off both BM25 and reranking left the lexical hit and answer counts unchanged. [Read the failure analysis](docs/engineering.md#evaluation-lesson).
 
-These are single CPU runs with local extractive answers, BM25 and reranking enabled. Timings exclude model loading, indexing, network and UI. MiniLM used downloaded all-MiniLM-L6-v2 weights and a cached PyTorch 2.15.0 build. The default Docker image uses hashed words. Disabling BM25 and reranking together left the lexical scores unchanged. This tiny regression set illustrates a failure mode. A broader benchmark is needed before drawing quality conclusions.
+Offline RAGAS compares unique retrieved filenames with a single expected filename for each answerable question. These metrics do not assess generated answer faithfulness. CI checks that all expected documents are retrieved, at most one answer misses its expected keyword and quote, and every unsupported case is declined. ML and evaluation tests run in the optional integration job. The real FLAN-T5 smoke test is a separate manual workflow.
 
 For an optional paid RAGAS run, supply `OPENAI_API_KEY` and `JUDGE_MODEL` for the OpenAI judge. The judge evaluates faithfulness and context recall on answerable examples. Setting a hosted answer provider also incurs generation charges.
 
@@ -139,10 +152,10 @@ docker compose logs api
 docker compose down
 ```
 
-Compose binds the API and UI to localhost and preserves the library in a named volume. Set `ML=true` and `EMBED_MODEL` before building to include semantic search. GitHub Actions runs tests, the synthetic benchmark and a Compose health check on pushes and pull requests.
+Compose binds the API and UI to localhost and preserves the library in a named volume. Set `ML=true` and `EMBED_MODEL` before building to include semantic search. Use `ML=true` with `LLM_PROVIDER=flan` for CPU generation. GitHub Actions runs tests, the synthetic benchmark and a Compose health check on pushes and pull requests.
 
 ## Operating limits
 
-- Intended for a trusted local user. There is no authentication, per-user document isolation or automatic retention policy. Session IDs select history and provide no access control. Avoid exposing these services publicly.
+- Intended for a trusted local user. Access is open by default on localhost. The optional shared token does not provide per-user isolation or automatic retention. Session IDs select history and provide no access control. Avoid exposing these services publicly.
 - Supports UTF-8 text, DOCX body paragraphs and text PDFs. No OCR or DOCX tables. An unreadable document rejects the batch. The handler checks five files and 5 MiB per file after multipart parsing. Public deployment needs ingress limits and isolated parsing.
-- Uploaded files are represented by extracted text. Modified content under the same filename creates another version. To use a fresh library, launch the API with a new `DATA_DIR`.
+- Uploaded files are represented by extracted text. Modified content under the same filename creates another version. Deletion is logical. Inactive encoder collections reconcile stale vectors the next time they open. Backups and previously downloaded files are outside this process. To use a fresh library, launch the API with a new `DATA_DIR`.
