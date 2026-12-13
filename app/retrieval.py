@@ -76,9 +76,16 @@ def retrieve(collection, encoder, rows, query, k, hybrid, rerank):
             scores[rows[i]["id"]] += 1 / (60 + rank)
     candidates = [lookup[key] for key, _ in scores.most_common(size)]
     if rerank:
-        # Reward query coverage within one sentence, preserving fusion order on ties.
+        # Break sentence-coverage ties using the whole passage. This helps
+        # when an entity and its attributes appear in different sentences.
+        frequency = Counter(word for r in candidates for word in set(terms(r["text"])))
+        weights = {w: 1 + math.log((1 + len(candidates)) / (1 + frequency[w])) for w in words}
+
         def coverage(row):
-            return max(len(words.intersection(terms(s))) for s in re.split(r"[.!?\n]", row["text"]))
+            def score(text):
+                return sum(weights[w] for w in sorted(words.intersection(terms(text))))
+            strongest = max(score(s) for s in re.split(r"[.!?\n]", row["text"]))
+            return strongest + 0.5 * score(row["text"])
         candidates.sort(key=coverage, reverse=True)
     if encoder.name == "hash":
         candidates = [r for r in candidates if words.intersection(terms(r["text"]))]

@@ -139,3 +139,22 @@ def test_mixed_batch_is_atomic(client):
     ])
     assert result.status_code == 422
     assert client.get("/documents").json() == before
+
+
+def test_anaphora_does_not_mix_budgets():
+    from app.answers import local_claims
+
+    rows = [{"text": "Orion launches in June. Its budget is seven credits."},
+            {"text": "Atlas launches in May. Its budget is five credits."}]
+    result = local_claims("What is the Orion budget?", rows)
+    assert [claim["answer"] for claim in result] == ["Its budget is seven credits."]
+
+
+def test_semantic_abstention_when_only_related():
+    from app.answers import semantic_claims
+
+    class RelatedEncoder:
+        def encode(self, texts):
+            return [[1, 0], [0.66, 0.75]]
+
+    assert semantic_claims("Who manages Redis?", [{"text": "Redis stores carts."}], RelatedEncoder()) == []

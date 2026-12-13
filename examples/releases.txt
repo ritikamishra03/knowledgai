@@ -1,0 +1,1 @@
+A deployment requires two reviewers. The rollback window lasts twenty minutes. Release notes live in the changelog.

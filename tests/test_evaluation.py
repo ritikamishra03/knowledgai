@@ -14,3 +14,12 @@ def test_judge_setup(monkeypatch):
                 retrieved_contexts=["Orion launches in June."])])
     assert len(captured["dataset"]) == 1
     assert [metric.name for metric in captured["metrics"]] == ["faithfulness", "context_recall"]
+
+
+def test_ragas_doc_ids(monkeypatch):
+    monkeypatch.setenv("RAGAS_DO_NOT_TRACK", "true")
+    pytest.importorskip("ragas", exc_type=ModuleNotFoundError)
+    from evaluate import score_ids
+
+    assert score_ids([("a", ["a", "b"]), ("c", [])]) == {
+        "id_based_context_precision": 0.25, "id_based_context_recall": 0.5}

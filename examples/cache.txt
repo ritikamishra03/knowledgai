@@ -1,0 +1,1 @@
+Product pages expire from the cache after fifteen minutes. Redis stores the shopping cart. A nightly task clears abandoned carts.

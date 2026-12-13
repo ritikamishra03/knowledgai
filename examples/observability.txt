@@ -1,0 +1,1 @@
+The latency alert fires after five minutes. Request logs are retained for ten days. The dashboard reports p95 latency.

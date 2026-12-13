@@ -58,12 +58,18 @@ def local_claims(query, rows):
     words = set(terms(query))
     candidates = []
     for i, row in enumerate(rows, 1):
+        previous = ""
         for sentence in re.split(r"(?<=[.!?])\s+|\n+", row["text"]):
-            score = len(words.intersection(terms(sentence)))
+            matched = words.intersection(terms(sentence))
+            score = len(matched)
+            # Resolve a sentence-initial pronoun only within the same passage.
+            if score and re.match(r"^(it|its|their|they)\b", sentence, re.I):
+                score += len((words - matched).intersection(terms(previous)))
+            previous = sentence
             if score:
                 candidates.append((score, dict(source=i, answer=sentence, quote=sentence)))
     best = max((s for s, _ in candidates), default=0)
-    if best < min(2, len(words)):
+    if not words or best < min(2, len(words)):
         return []
     return [claim for score, claim in candidates if score == best][:3]
 
@@ -76,7 +82,8 @@ def semantic_claims(question, rows, encoder):
     query, *vectors = encoder.encode([question] + [s for _, s in sentences])
     scores = [sum(a*b for a, b in zip(query, vector)) for vector in vectors]
     best = max(range(len(scores)), key=scores.__getitem__)
-    if scores[best] < 0.5:
+    # Calibrated on the synthetic development set. Treat this as a heuristic.
+    if scores[best] < 0.70:
         return []
     source, sentence = sentences[best]
     return [dict(source=source, answer=sentence, quote=sentence)]

@@ -1,0 +1,1 @@
+Sidekiq retries failed invoice jobs three times. The invoice queue has four workers. An idempotency key prevents duplicate charges.
