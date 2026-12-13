@@ -10,7 +10,13 @@ KnowledgAI answers questions about documents and links each claim to a passage y
 - **Full Python app** handles PDF, DOCX and TXT, persists chunks in SQLite and vectors in ChromaDB, and supports hybrid search, conversational follow-ups, retrieval traces and document deletion.
 - **Inference options** include local excerpts, MiniLM semantic search, CPU generation with FLAN-T5 and adapters for OpenAI and Anthropic. [Real model smoke test](https://github.com/ritikamishra03/knowledgai/actions/runs/49123733223) · [Source validation](app/answers.py)
 
-![Streamlit answering a follow-up about Orion’s budget and showing the passage from orion.txt](docs/demo.png)
+### Try a conversation
+
+Start with **Hii** or **What can you do?**. Then ask **What is the deploymend process?** Both apps show the correction, the three related facts in `releases.txt` and a notice that the passage has no step-by-step procedure. Compare this with **Who is the CEO?**, which has no evidence in the sample library.
+
+![KnowledgAI answering a greeting and showing a corrected question with three cited details and a missing-steps notice](docs/demo.png)
+
+[See the browser-only version with highlighted source text](docs/browser.png)
 
 ## Quick start
 
@@ -55,6 +61,19 @@ curl "$api/sessions/demo"
 
 For search and chat, set `k` (1–10), `hybrid` and `rerank`. For chat, set `rewrite` to false to disable follow-up expansion. Omit `session_id` to receive a fresh ID.
 
+### Interpreting an answer
+
+`POST /ask` keeps its existing fields and adds `answer_type` and `corrected_question`. The correction is null when the original spelling was used. The original question remains visible in chat. Open **Retrieval details** to inspect the search query, processing mode, latency and token counts.
+
+| Answer type | Meaning |
+| --- | --- |
+| `conversation` | A greeting, thanks or help message. No retrieval or inference. These turns never supply the topic for a follow-up. |
+| `complete` | A direct answer with source evidence. This label describes the answer format and cannot guarantee factual completeness. |
+| `partial` | A procedure question matched related text without an explicit sequence. The answer quotes the passage and flags the missing steps. |
+| `insufficient` | No usable evidence. The answer has no citations. |
+
+Spelling correction uses the current document vocabulary. Words of six or more letters qualify when there is a single close spelling. Corrections can still be wrong. Procedure detection looks for words such as “process” and “steps” and recognizes common ordering markers. A short related paragraph can contain incidental details. Check the source before treating it as a procedure.
+
 ### Private library
 
 For optional shared access, supply the same random `LIBRARY_TOKEN` through the environment of the API and UI. The Streamlit screen then asks for the token and API calls require an `Authorization: Bearer <token>` header. The examples above assume local mode with no token. Keep credentials out of the repository. One token grants access to the whole library.
@@ -70,7 +89,9 @@ flowchart TD
     A[PDF, DOCX, TXT] --> B[Extract and split by source]
     B --> C[(SQLite chunks)]
     B --> D[Encode chunks] --> E[(Chroma vectors)]
-    Q[Question + previous question] --> F[Query expansion]
+    Q[Question] --> R{Intent}
+    R -->|Greeting or help| S[Conversation reply]
+    R -->|Document question| F[Spelling correction and query expansion]
     F --> G[BM25]
     C --> G
     F --> H[Cosine search]
@@ -100,7 +121,13 @@ EMBED_MODEL=sentence-transformers/all-MiniLM-L6-v2 .venv/bin/uvicorn app.main:ap
 
 Use the installed executables after installing extras. A plain `uv sync` removes unselected extras.
 
-For CPU generation without a paid key, install the ML extra above and start the API with `LLM_PROVIDER=flan .venv/bin/uvicorn app.main:app`. The first question downloads `google/flan-t5-small`. Prompts are truncated to 512 tokens. The app only accepts generated answers that match a span in a retrieved sentence. Test this path with `RUN_GENERATION=1 .venv/bin/pytest -q tests/test_generation.py`.
+For CPU generation without a paid key, use the ML extra and run this command in place of the API command above.
+
+```sh
+LLM_PROVIDER=flan EMBED_MODEL=sentence-transformers/all-MiniLM-L6-v2 .venv/bin/uvicorn app.main:app
+```
+
+The first supported factual question downloads `google/flan-t5-small` unless `LLM_MODEL` points to local weights. Prompts are truncated to 512 tokens. FLAN receives selected evidence sentences and must return a span contained in its cited sentence. If the model is unavailable or the span fails validation, the app returns the verified excerpts and records `extractive_fallback` in `trace.mode`. Greetings and procedure excerpts bypass generation. Test real inference with `RUN_GENERATION=1 .venv/bin/pytest -q tests/test_generation.py`.
 
 For hosted answers, export these variables in the API process before launch. Use your shell or secret manager for credentials. Native startup reads the environment directly.
 
@@ -130,10 +157,10 @@ The [development set](evaluate.py) includes ten synthetic documents, twenty answ
 | Expected document in top three | 20/20 | 20/20 |
 | Expected keyword in answer and expected source quote | 19/20 | 20/20 |
 | Unsupported prompts declined | 5/5 | 5/5 |
-| RAGAS document ID precision | 0.708 | 0.558 |
+| RAGAS document ID precision | 0.683 | 0.533 |
 | RAGAS document ID recall | 1.000 | 1.000 |
 
-**What changed?** Both modes found Vega for “Which month is the liftoff of Vega?” Only the semantic fallback connected “liftoff” to “launches.” MiniLM also brought in more irrelevant documents, lowering precision. Turning off both BM25 and reranking left the lexical hit and answer counts unchanged. [Read the failure analysis](docs/engineering.md#evaluation-lesson).
+**What changed?** Both modes found Vega for “Which month is the liftoff of Vega?” Only the semantic fallback connected “liftoff” to “launches.” MiniLM also brought in more irrelevant documents, lowering precision. Matching verb forms such as “required” and “requires” increased the number of retrieved documents, reducing precision from 0.708 to 0.683 for hashed words and from 0.558 to 0.533 for MiniLM. Turning off both BM25 and reranking left the lexical hit and answer counts unchanged. [Read the failure analysis](docs/engineering.md#evaluation-lesson).
 
 Offline RAGAS compares unique retrieved filenames with a single expected filename for each answerable question. These metrics do not assess generated answer faithfulness. CI checks that all expected documents are retrieved, at most one answer misses its expected keyword and quote, and every unsupported case is declined. ML and evaluation tests run in the optional integration job. The real FLAN-T5 smoke test is a separate manual workflow.
 
