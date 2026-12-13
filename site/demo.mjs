@@ -1,4 +1,4 @@
-import {search} from "./search.mjs";
+import {respond} from "./search.mjs";
 
 const el = id => document.getElementById(id);
 const node = (tag, text) => {
@@ -10,13 +10,17 @@ let library = [], examples = [];
 
 function ask() {
   const start = performance.now();
-  const hits = search(library, el("q").value);
-  el("speed").textContent = (performance.now() - start).toFixed(1) + " ms · BM25";
+  const {hits,type,answer,corrected,notice} = respond(library, el("q").value);
+  el("correction").textContent = corrected ? "Interpreted as “" + corrected + "”" : "";
+  el("notice").textContent = notice || "";
+  el("explanation").hidden = type === "conversation";
+  el("speed").textContent = type === "conversation" ? "" : (performance.now() - start).toFixed(1) + " ms · BM25";
   el("ranked").replaceChildren(...hits.map(h => node("li", h.name + " · " + h.score.toFixed(2))));
   const top = hits[0];
   el("source").hidden = !top;
   el("passage").replaceChildren();
-  el("answer").textContent = top ? top.quote : "No matching evidence. Try a different question.";
+  el("answer").textContent = answer;
+  el("answer").classList.toggle("partial", type === "partial");
   if (!top) return;
   el("filename").textContent = top.name;
   el("score").textContent = "BM25 " + top.score.toFixed(2);

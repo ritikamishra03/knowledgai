@@ -16,24 +16,26 @@
 <main>
 <div class="tag">Interactive demo &nbsp; / &nbsp; Runs in this browser</div>
 <h1>Ask a question. <em>Check the source.</em></h1>
-<p>Search the example library or add your own text. This demo uses BM25 keyword search and quotes matching sentences. Files stay in this tab.</p>
+<p>Welcome! Ask about the examples or add your own text. This demo uses BM25 keyword search and quotes matching sentences. Files stay in this tab.</p>
 <form id="ask">
 <input id="q" aria-label="Question" maxlength="300" required value="What prevents duplicate charges?" autocomplete="off">
 <button id="submit" disabled>Ask &nbsp; →</button>
 </form>
 <div class="chips" id="examples">
-<button>When does Orion launch?</button><button>Where are release notes?</button><button>When does the museum open?</button>
+<button>When does Orion launch?</button><button>What is the deployment process?</button><button>What can you do?</button>
 </div>
 <div class="grid">
 <section aria-live="polite">
   <div class="row"><h2>Answer</h2><small id="speed"></small></div>
+  <div id="correction"></div>
   <div id="answer">Loading the example library…</div>
+  <div id="notice"></div>
   <article id="source" hidden>
     <div class="row"><strong id="filename"></strong><small id="score"></small></div>
     <p id="passage"></p>
   </article>
-  <details><summary>How was this selected?</summary>
-    <p>BM25 ranks passages using word frequency, rarity and length. The answer quotes the sentence with the most matching terms. Short queries may have several plausible matches. Check the highlighted sentence before relying on it.</p>
+  <details id="explanation"><summary>How was this selected?</summary>
+    <p>BM25 ranks passages using word frequency, rarity and length. For specific questions, the answer quotes the sentence with the most matching terms. Procedure questions can show a related paragraph with an incomplete-answer notice. Short queries may have several plausible matches. Check the highlighted sentence before relying on it.</p>
     <ol id="ranked"></ol>
   </details>
 </section>
