@@ -1,0 +1,17 @@
+name: Local generation smoke test
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  inference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_XET: "1"
+      RUN_GENERATION: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --extra ml --python 3.12
+      - run: .venv/bin/pytest -s -q tests/test_generation.py

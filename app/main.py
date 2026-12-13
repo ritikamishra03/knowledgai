@@ -1,15 +1,22 @@
 import os
+from secrets import compare_digest
 from threading import Lock
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, Header, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.answers import ask
 from app.extraction import ExtractedDocument, ExtractionError, extract
 from app.library import Library
 
-app = FastAPI(title="KnowledgAI")
+def authorize(authorization: str | None = Header(default=None)):
+    token = os.getenv("LIBRARY_TOKEN")
+    if token and not compare_digest((authorization or "").encode(), f"Bearer {token}".encode()):
+        raise HTTPException(401, "Library access required", headers={"WWW-Authenticate": "Bearer"})
+
+
+app = FastAPI(title="KnowledgAI", dependencies=[Depends(authorize)])
 MAX_FILES = 5
 MAX_BYTES = 5 * 1024 * 1024
 
@@ -69,6 +76,14 @@ def upload(files: list[UploadFile]):
 @app.get("/documents")
 def documents():
     return library().documents()
+
+
+@app.delete("/documents/{document_id}")
+def delete(document_id: str):
+    result = library().delete(document_id)
+    if result is None:
+        raise HTTPException(404, "Document not found")
+    return result
 
 
 @app.post("/search")

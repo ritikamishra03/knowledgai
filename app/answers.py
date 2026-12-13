@@ -6,6 +6,7 @@ from time import perf_counter
 import httpx
 from fastapi import HTTPException
 
+from app.generation import generate_span
 from app.retrieval import rewrite, terms
 
 UNKNOWN = "I couldn't find enough evidence in the uploaded documents."
@@ -106,7 +107,9 @@ def ask(library, request):
     query = rewrite(question, previous) if request.rewrite else question
     provider = os.getenv("LLM_PROVIDER", "local")
     model = "extractive" if provider == "local" else os.getenv("LLM_MODEL")
-    if provider not in ("local", "openai", "anthropic"):
+    if provider == "flan":
+        model = model or "google/flan-t5-small"
+    if provider not in ("local", "flan", "openai", "anthropic"):
         raise HTTPException(503, "Unknown LLM_PROVIDER")
     rows = [] if INJECTION.search(query) else [
         r for r in library.search(query, request) if not INJECTION.search(r["text"])]
@@ -116,15 +119,26 @@ def ask(library, request):
             claims = local_claims(question, rows[:1] if query != question else rows)
             if not claims and library.encoder.name != "hash":
                 claims = semantic_claims(query, rows, library.encoder)
+        elif provider == "flan":
+            claims, counts = generate_span(model, query, rows)
         else:
             claims, counts = generate(provider, model, query, rows)
     answer, sources = validate(claims, rows)
     rates = [os.getenv(f"{side}_USD_PER_MILLION") for side in ("INPUT", "OUTPUT")]
-    cost = 0.0 if not sum(counts) else None
-    if all(rates):
+    cost = 0.0 if not sum(counts) or provider == "flan" else None
+    if all(rates) and provider in ("openai", "anthropic"):
         cost = sum(n * float(rate) for n, rate in zip(counts, rates)) / 1e6
     response = dict(answer=answer, citations=sources, query=query, provider=provider, model=model,
                     input_tokens=counts[0], output_tokens=counts[1], cost_usd=cost,
                     latency_ms=round((perf_counter()-start)*1000, 2))
-    library.save(request.session_id, question, response)
+    response["trace"] = {
+        "encoder": library.encoder.name,
+        "hybrid": request.hybrid,
+        "rerank": request.rerank,
+        "rewritten": query != question,
+        "retrieved": len(rows),
+        "validated_claims": len(sources),
+    }
+    if not library.save(request.session_id, question, response):
+        raise HTTPException(409, "A cited document was removed. Please ask again.")
     return response

@@ -33,7 +33,11 @@ class Library:
         self.index = client.get_or_create_collection(
             name, embedding_function=None, metadata={"hnsw:space": "cosine"})
         existing = set(self.index.get(include=[])["ids"])
-        self._index([r for r in self.rows() if r["id"] not in existing])
+        rows = self.rows()
+        stale = existing.difference(row["id"] for row in rows)
+        if stale:
+            self.index.delete(ids=sorted(stale))
+        self._index([r for r in rows if r["id"] not in existing])
 
     def rows(self):
         return [dict(r) for r in self.db.execute("SELECT * FROM chunks ORDER BY rowid")]
@@ -66,6 +70,22 @@ class Library:
                 SELECT document_id, filename, count(*) AS chunks
                 FROM chunks GROUP BY document_id ORDER BY filename""")]
 
+    def delete(self, document_id):
+        """Purge the active vectors and any stored turns quoting the document."""
+        with self.lock, self.db:
+            ids = [r[0] for r in self.db.execute(
+                "SELECT id FROM chunks WHERE document_id=?", (document_id,))]
+            if not ids:
+                return None
+            self.index.delete(ids=ids)
+            self.db.execute("DELETE FROM chunks WHERE document_id=?", (document_id,))
+            count = self.db.execute("""
+                DELETE FROM turns WHERE EXISTS (
+                    SELECT 1 FROM json_each(turns.response, '$.citations')
+                    WHERE json_extract(value, '$.document_id') = ?
+                )""", (document_id,)).rowcount
+            return {"deleted_chunks": len(ids), "deleted_turns": count}
+
     def search(self, query, options):
         with self.lock:
             return retrieve(self.index, self.encoder, self.rows(), query, options.k,
@@ -79,5 +99,10 @@ class Library:
 
     def save(self, session, question, response):
         with self.lock, self.db:
+            # A document may have been removed during a hosted model call.
+            for source in response["citations"]:
+                if not self.db.execute("SELECT 1 FROM chunks WHERE id=?", (source["id"],)).fetchone():
+                    return False
             self.db.execute("INSERT INTO turns VALUES (?,?,?)",
                             (session, question, json.dumps(response)))
+            return True
