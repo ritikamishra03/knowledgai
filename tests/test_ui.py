@@ -18,7 +18,9 @@ def test_chat_interface(tmp_path, monkeypatch):
         script = Path(__file__).resolve().parents[1] / "ui.py"
         page = AppTest.from_file(str(script), default_timeout=15).run()
         assert not page.exception
-        assert page.chat_input[0].disabled
+        assert not page.chat_input[0].disabled
+        page.chat_input[0].set_value("hii").run()
+        assert any("Hello!" in field.value for field in page.text)
         next(b for b in page.button if b.label == "Load sample library").click().run()
         assert len(main.library().documents()) == 10
         page.run()
@@ -28,6 +30,9 @@ def test_chat_interface(tmp_path, monkeypatch):
         assert any("orion.txt" in field.label for field in page.expander)
         next(b for b in page.button if b.label == "New conversation").click().run()
         assert not page.chat_message
+        next(b for b in page.button if b.label == "What is the deployment process?").click().run()
+        assert not page.exception and "step-by-step" in page.info[0].value
+        assert sum("releases.txt" in item.label for item in page.expander) == 3
 
 
 def test_library_lock(tmp_path, monkeypatch):

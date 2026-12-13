@@ -39,7 +39,17 @@ def request(path, method="GET", **options):
 
 def display(turn):
     with st.chat_message("assistant"):
-        st.text(turn["answer"])
+        if turn.get("corrected_question"):
+            st.text(f"Interpreted as “{turn['corrected_question']}”")
+        if turn.get("answer_type") == "partial":
+            excerpt, _, notice = turn["answer"].rpartition("\n\n")
+            st.markdown("**Related details from your documents**")
+            st.text(excerpt)
+            st.info(notice)
+        else:
+            st.text(turn["answer"])
+        if turn.get("answer_type") == "conversation":
+            return
         for i, source in enumerate(turn["citations"], 1):
             label = f"[{i}] {source['filename']}"
             if source["page"]:
@@ -48,14 +58,16 @@ def display(turn):
                 st.text(source["quote"])
                 st.caption("Full passage")
                 st.text(source["text"])
-        if turn.get("trace"):
-            with st.expander("Retrieval details"):
-                st.text(turn["query"])
-                st.json(turn["trace"])
-        cost = turn["cost_usd"]
-        price = "unpriced" if cost is None else f"${cost:.6f}"
-        st.caption(f"{turn['model']} · {turn['latency_ms']} ms · "
-                   f"{turn['input_tokens']} in / {turn['output_tokens']} out · {price}")
+        trace = turn.get("trace", {})
+        if trace.get("mode") == "extractive_fallback":
+            st.caption("Showing a verified excerpt because generation did not provide a usable answer.")
+        with st.expander("Retrieval details", expanded=False):
+            st.text(turn["query"])
+            st.json(trace)
+            cost = turn["cost_usd"]
+            price = "unpriced" if cost is None else f"${cost:.6f}"
+            st.caption(f"{turn['model']} · {turn['latency_ms']} ms · "
+                       f"{turn['input_tokens']} in / {turn['output_tokens']} out · {price}")
 
 
 st.session_state.setdefault("session", str(uuid4()))
@@ -110,16 +122,32 @@ left, middle, right = st.columns(3)
 left.metric("Documents", len(docs), border=True)
 middle.metric("Indexed passages", sum(d["chunks"] for d in docs), border=True)
 right.metric("Retrieval", "Hybrid" if hybrid else "Vector", border=True)
-if health["provider"] == "local":
-    st.caption("Answers quote your documents. Open a citation to inspect its source.")
 session = st.session_state.session
-for turn in request(f"/sessions/{session}"):
-    st.chat_message("user").text(turn["question"])
-    display(turn)
+history = request(f"/sessions/{session}")
+if not history:
+    st.write("Welcome! Ask about your documents, then open a citation to check the evidence.")
 if not docs:
     st.write("Choose **Load sample library** to try the demo, or upload your own files and select **Index documents**.")
-if question := st.chat_input("Ask a question", disabled=not docs, max_chars=1500):
-    st.chat_message("user").text(question)
-    with st.spinner("Finding evidence…"):
-        display(request("/ask", "POST", json=dict(question=question, session_id=session,
-                                                  k=k, hybrid=hybrid, rerank=rerank, rewrite=rewrite)))
+
+for turn in history:
+    st.chat_message("user").text(turn["question"])
+    display(turn)
+
+examples = {"releases.txt": "What is the deployment process?",
+            "orion.txt": "When does Orion launch?",
+            "queue.txt": "What prevents duplicate charges?"}
+names = {d["filename"] for d in docs}
+suggestions = [q for name, q in examples.items() if name in names]
+suggestions.append("What can you do?")
+selected = None
+if not history or history[-1].get("answer_type") in {"conversation", "insufficient"}:
+    for column, suggestion in zip(st.columns(len(suggestions)), suggestions):
+        if column.button(suggestion, use_container_width=True):
+            selected = suggestion
+
+typed = st.chat_input("Ask a question", max_chars=1500)
+if question := typed or selected:
+    with st.spinner("Preparing your answer…"):
+        request("/ask", "POST", json=dict(question=question, session_id=session,
+                                          k=k, hybrid=hybrid, rerank=rerank, rewrite=rewrite))
+    st.rerun()
