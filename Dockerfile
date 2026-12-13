@@ -8,5 +8,6 @@ RUN if [ "$ML" = true ]; then uv sync --frozen --no-dev --extra ml; else uv sync
 RUN useradd -m app && mkdir /srv/data && chown app /srv/data
 COPY app app
 COPY ui.py ./
+COPY .streamlit/config.toml .streamlit/config.toml
 USER app
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

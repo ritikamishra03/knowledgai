@@ -1,4 +1,5 @@
 import os
+from secrets import compare_digest
 from uuid import uuid4
 
 import httpx
@@ -8,8 +9,23 @@ st.set_page_config(page_title="KnowledgAI", page_icon="📚", layout="centered")
 API = os.getenv("API_URL", "http://127.0.0.1:8000")
 
 
+token = os.getenv("LIBRARY_TOKEN")
+if token and not st.session_state.get("unlocked"):
+    st.title("KnowledgAI")
+    with st.form("login"):
+        supplied = st.text_input("Library access token", type="password")
+        if st.form_submit_button("Open library"):
+            if compare_digest(supplied.encode(), token.encode()):
+                st.session_state.unlocked = True
+                st.rerun()
+            st.error("Invalid access token")
+    st.stop()
+
+
 def request(path, method="GET", **options):
     try:
+        if token:
+            options["headers"] = {"Authorization": f"Bearer {token}"}
         response = httpx.request(method, API + path, timeout=180, **options)
         if response.is_error:
             st.error(response.text)
@@ -31,6 +47,10 @@ def display(turn):
                 st.text(source["quote"])
                 st.caption("Full passage")
                 st.text(source["text"])
+        if turn.get("trace"):
+            with st.expander("Retrieval details"):
+                st.text(turn["query"])
+                st.json(turn["trace"])
         cost = turn["cost_usd"]
         price = "unpriced" if cost is None else f"${cost:.6f}"
         st.caption(f"{turn['model']} · {turn['latency_ms']} ms · "
@@ -54,6 +74,17 @@ with st.sidebar:
         count = doc["chunks"]
         unit = "chunk" if count == 1 else "chunks"
         st.text(f"{doc['filename']} · {count} {unit}")
+    if docs:
+        with st.expander("Manage documents"):
+            selected = st.selectbox("Document", docs, format_func=lambda d:
+                                    f"{d['filename']} · {d['document_id'][:8]}")
+            confirm = st.checkbox("Remove document and chats citing it", key=selected["document_id"])
+            if st.button("Remove document", disabled=not confirm):
+                request(f"/documents/{selected['document_id']}", "DELETE")
+                st.rerun()
+    if token and st.button("Lock library"):
+        st.session_state.clear()
+        st.rerun()
     st.divider()
     if st.button("New conversation"):
         st.session_state.session = str(uuid4())
@@ -64,9 +95,13 @@ with st.sidebar:
         rewrite = st.checkbox("Use previous question", True)
 
 st.title("KnowledgAI")
-st.caption("Ask your documents · Open any citation to check the evidence")
+st.caption("DOCUMENT ASSISTANT  /  " + health["provider"].upper())
+left, middle, right = st.columns(3)
+left.metric("Documents", len(docs), border=True)
+middle.metric("Indexed passages", sum(d["chunks"] for d in docs), border=True)
+right.metric("Retrieval", "Hybrid" if hybrid else "Vector", border=True)
 if health["provider"] == "local":
-    st.info("Local mode quotes matching sentences. Use specific names and keywords.")
+    st.caption("Answers quote your documents. Open a citation to inspect its source.")
 session = st.session_state.session
 for turn in request(f"/sessions/{session}"):
     st.chat_message("user").text(turn["question"])

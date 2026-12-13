@@ -5,6 +5,7 @@ services:
       args:
         ML: ${ML:-false}
     environment:
+      - LIBRARY_TOKEN
       - LLM_PROVIDER
       - LLM_MODEL
       - OPENAI_API_KEY
@@ -15,7 +16,7 @@ services:
     ports: ["127.0.0.1:8000:8000"]
     volumes: ["library:/srv/data"]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "python", "-c", "import os, urllib.request as u; u.urlopen(u.Request('http://localhost:8000/health', headers={'Authorization':'Bearer '+os.getenv('LIBRARY_TOKEN','')}))"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -29,6 +30,7 @@ services:
       retries: 12
     environment:
       API_URL: http://api:8000
+      LIBRARY_TOKEN: ${LIBRARY_TOKEN:-}
     depends_on:
       api:
         condition: service_healthy
